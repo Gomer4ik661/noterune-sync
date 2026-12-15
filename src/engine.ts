@@ -1,4 +1,5 @@
 import { hash, planSync, type Entry, type Manifest, type Plan, type SyncState } from './protocol';
+const emptyRecord = <T>(): Record<string, T> => Object.create(null) as unknown as Record<string, T>;
 
 export interface LocalStore {
   scan(): Promise<Map<string, string>>;
@@ -38,7 +39,8 @@ export async function synchronize(local: LocalStore, remote: RemoteStore, state:
   allowDeletes: boolean, save: () => Promise<void>): Promise<Result> {
   const { plans, manifest } = await compare(local, remote, state, allowDeletes);
   state.serverId = manifest.serverId;
-  const pending: Record<string, { hash: string | null; rev: number }> = state.pendingDeletes ?? (state.pendingDeletes = Object.create(null));
+  const pending: Record<string, { hash: string | null; rev: number }> = state.pendingDeletes ?? emptyRecord<{ hash: string | null; rev: number }>();
+  if (!state.pendingDeletes) state.pendingDeletes = pending;
   await save();
   const result: Result = { changed: 0, conflicts: 0, blocked: 0, errors: [] };
   const remoteIndex = new Map(manifest.files.map(entry => [entry.path, entry]));

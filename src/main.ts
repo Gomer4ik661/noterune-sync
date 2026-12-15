@@ -1,4 +1,4 @@
-import { App, Modal, Notice, Plugin, PluginSettingTab, Setting } from 'obsidian';
+import { App, Modal, Notice, Plugin, PluginSettingTab, Setting, type SettingDefinitionItem } from 'obsidian';
 import { compare, synchronize } from './engine';
 import { VaultStore } from './local';
 import { Remote, validateOrigin } from './remote';
@@ -9,7 +9,22 @@ import type { Baseline, Plan, SyncState } from './protocol';
 
 interface Settings { encryptionKey: string; url: string; token: string; auto: boolean; allowDeletes: boolean; schema?: number; }
 const defaults: Settings = { encryptionKey: '', url: '', token: '', auto: false, allowDeletes: true, schema: 2 };
-const freshState = (pending?: Record<string, Baseline>): SyncState => ({ serverId: '', files: Object.create(null), pendingDeletes: Object.assign(Object.create(null), pending ?? {}) });
+const emptyRecord = <T>(): Record<string, T> => Object.create(null) as unknown as Record<string, T>;
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
+const readBaselines = (value: unknown): Record<string, Baseline> => {
+  const result = emptyRecord<Baseline>();
+  if (!isRecord(value)) return result;
+  for (const [path, entry] of Object.entries(value)) {
+    if (!isRecord(entry)) continue;
+    const hash = entry.hash, rev = entry.rev;
+    if ((hash === null || typeof hash === 'string') && typeof rev === 'number') result[path] = { hash, rev };
+  }
+  return result;
+};
+const freshState = (pending?: Record<string, Baseline>): SyncState => {
+  const pendingDeletes = readBaselines(pending);
+  return { serverId: '', files: emptyRecord<Baseline>(), pendingDeletes };
+};
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
 const labels: Record<Plan['action'], string> = {
   'review-delete': 'Спорное удаление — требуется выбор', same: 'Совпадает', upload: 'На сервер ↑', download: 'На устройство ↓',
@@ -25,23 +40,32 @@ export default class BridgeSync extends Plugin {
   private saveQueue: Promise<void> = Promise.resolve();
   private pendingTimer: number | undefined;
   private status!: HTMLElement;
+  private parseState(raw: unknown): SyncState {
+    const state = freshState();
+    if (!isRecord(raw)) return state;
+    state.serverId = typeof raw.serverId === 'string' ? raw.serverId : '';
+    state.files = readBaselines(raw.files);
+    state.pendingDeletes = readBaselines(raw.pendingDeletes);
+    return state;
+  }
   async onload() {
-    const stored = await this.loadData();
-    const storedSettings = stored?.settings as Partial<Settings> | undefined;
+    const stored: unknown = await this.loadData() as unknown;
+    const record = isRecord(stored) ? stored : {};
+    const storedSettings = isRecord(record.settings) ? record.settings as unknown as Partial<Settings> : undefined;
     this.settings = { ...defaults, ...storedSettings };
     const migrated = (storedSettings?.schema ?? 1) < 2;
     if (migrated) { this.settings.allowDeletes = true; this.settings.schema = 2; }
     if (!this.settings.url) {
       try {
         const directory = this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`;
-        const host = JSON.parse(await this.app.vault.adapter.read(directory + '/bridge-host.json'));
-        validateOrigin(host.serverUrl);
-        this.settings.url = host.serverUrl;
+        const rawHost: unknown = JSON.parse(await this.app.vault.adapter.read(directory + '/bridge-host.json')) as unknown;
+        if (isRecord(rawHost) && typeof rawHost.serverUrl === 'string') {
+          validateOrigin(rawHost.serverUrl);
+          this.settings.url = rawHost.serverUrl;
+        }
       } catch { /* Generic packages have no preconfigured public host. */ }
     }
-    this.state = stored?.state ?? freshState();
-    this.state.files = Object.assign(Object.create(null), this.state.files);
-    this.state.pendingDeletes = Object.assign(Object.create(null), this.state.pendingDeletes ?? {});
+    this.state = this.parseState(record.state);
     if (migrated && storedSettings) await this.persist();
     this.status = this.addStatusBarItem();
     this.status.setText('Bridge: готов');
@@ -66,7 +90,7 @@ export default class BridgeSync extends Plugin {
     this.register(() => window.clearTimeout(this.pendingTimer));
   }
   persist(): Promise<void> {
-    const data = JSON.parse(JSON.stringify({ settings: this.settings, state: this.state }));
+    const data: unknown = JSON.parse(JSON.stringify({ settings: this.settings, state: this.state })) as unknown;
     this.saveQueue = this.saveQueue.catch(() => {}).then(() => this.saveData(data));
     return this.saveQueue;
   }
@@ -161,66 +185,128 @@ class Report extends Modal {
 
 class BridgeSettings extends PluginSettingTab {
   constructor(app: App, private plugin: BridgeSync) { super(app, plugin); }
-  display() {
-    const { containerEl: el, plugin } = this;
-    el.empty();
-    new Setting(el).setName('Bridge Sync').setHeading();
-    el.createEl('p', { text: 'Подключи это устройство к аккаунту Bridge. Каждое устройство получает отдельный ключ, который можно отозвать в личном кабинете. Не копируй data.json между устройствами.' });
-    new Setting(el).setName('Мастер-ключ: 24 слова').setDesc('Один ключ для всех устройств. Слова и QR-код создаются локально. Ключ хранится в настройках плагина и доступен программам с доступом к этим файлам.').addButton(button => button.setButtonText('Ввести слова / QR').onClick(() => {
-      if (plugin.busy) { new Notice('Дождись завершения операции'); return; }
-      new KeyImport(this.app, async key => {
-        if (plugin.busy) throw new Error('Дождись завершения операции');
-        plugin.settings.encryptionKey = key; plugin.settings.auto = false;
-        await plugin.persist(); this.display(); new Notice('Ключ сохранён. Сначала выполни сравнение.');
-      }).open();
-    })).addButton(button => button.setButtonText('Показать слова и QR').setDisabled(!plugin.settings.encryptionKey).onClick(() => {
-      try { parseKey(plugin.settings.encryptionKey); new KeyDisplay(this.app, plugin.settings.encryptionKey).open(); }
-      catch (error) { new Notice(errorText(error)); }
-    }));
-    new Setting(el).setName('Первое устройство').setDesc('Создай новую фразу только для пустого хранилища. Для остальных устройств используй те же слова или QR-код.').addButton(button => button.setButtonText('Создать 24 слова').setDisabled(!!plugin.settings.encryptionKey).onClick(() => {
-      if (plugin.busy || plugin.settings.encryptionKey) return;
-      new KeyDisplay(this.app, generateKey(), async key => {
-        if (plugin.busy || plugin.settings.encryptionKey) throw new Error('Ключ уже установлен или идёт операция');
-        plugin.settings.encryptionKey = key; plugin.settings.auto = false;
-        await plugin.persist(); this.display();
-      }).open();
-    }));
+  getSettingDefinitions(): SettingDefinitionItem[] {
+    const { plugin } = this;
     let url = plugin.settings.url, token = plugin.settings.token;
-    new Setting(el).setName('Адрес сервера').addText(text => text.setPlaceholder('https://notes.example.com').setValue(url).onChange(value => { url = value.trim().replace(/\/$/, ''); }));
-    new Setting(el).setName(plugin.settings.token ? 'Подключить заново' : 'Подключить устройство').setDesc('Создай одноразовый код во вкладке «Устройства» на сайте сервиса. Пароль аккаунта сюда вводить не нужно.').addButton(button => button.setButtonText('Ввести код').setCta().onClick(() => {
-      if (plugin.busy) { new Notice('Дождись завершения синхронизации'); return; }
-      try {
-        new Enrollment(this.app, url, async (origin, key) => {
-          if (plugin.busy) throw new Error('Дождись текущей синхронизации и подключи устройство заново.');
-          const pending = plugin.settings.url && origin === plugin.settings.url ? plugin.state.pendingDeletes : undefined;
-          plugin.settings.url = origin; plugin.settings.token = key; plugin.settings.auto = false;
-          plugin.state = freshState(pending); await plugin.persist(); this.display();
-        }).open();
-      } catch (error) { new Notice(errorText(error)); }
-    }));
-    const advanced = el.createEl('details'); advanced.createEl('summary', { text: 'Ручное подключение (дополнительно)' });
-    new Setting(advanced).setName('Ключ этого устройства').addText(text => {
-      text.inputEl.type = 'password';
-      text.setValue(token).onChange(value => { token = value.trim(); });
-    });
-    new Setting(advanced).setName('Сохранить подключение').setDesc('При смене адреса или ключа сравнение начнётся заново: существующие разные версии будут сохранены как конфликты.').addButton(button => button.setButtonText('Сохранить').onClick(async () => {
-      if (plugin.busy) { new Notice('Дождись завершения операции'); return; }
-      try {
-        new Remote(url, token);
-        if (url !== plugin.settings.url) { plugin.state = freshState(); plugin.settings.auto = false; }
-        else if (token !== plugin.settings.token) { plugin.state = freshState(plugin.state.pendingDeletes); plugin.settings.auto = false; }
-        plugin.settings.url = url; plugin.settings.token = token;
-        await plugin.persist(); new Notice('Подключение сохранено'); this.display();
-      } catch (error) { new Notice(errorText(error)); }
-    }));
-    new Setting(el).setName('Автосинхронизация').setDesc('При открытии, спустя 4 секунды после изменения и раз в минуту. Работает, пока Obsidian активен. Сначала проверь ручную синхронизацию.').addToggle(toggle => toggle.setValue(plugin.settings.auto).onChange(async value => {
-      plugin.settings.auto = value; await plugin.persist();
-    }));
-    new Setting(el).setName('Передавать удаления').setDesc('Включено по умолчанию. Удалённые файлы уходят в .trash на устройствах; на сервере запись удаляется без архива. Отложенные удаления применяются после повторного сравнения.').addToggle(toggle => toggle.setValue(plugin.settings.allowDeletes).onChange(async value => {
-      if (plugin.busy) { toggle.setValue(plugin.settings.allowDeletes); new Notice('Дождись завершения операции'); return; }
-      plugin.settings.allowDeletes = value; await plugin.persist();
-    }));
-    new Setting(el).setName('Сравнить устройства').addButton(button => button.setButtonText('Сравнить').onClick(() => void plugin.preview()));
-    el.createEl('p', { text: 'Заметки и вложения до 16 МиБ. Скрытые папки, настройки, плагины и корзина не синхронизируются. Обновление существующего вложения создаёт отдельную копию для ручного выбора. Сквозное шифрование AES-256-GCM. Сервер видит размеры, время обмена и устройства. Максимальный исходный файл — немного меньше 12 МиБ. Старое незашифрованное хранилище требует отдельной миграции.' });
+    return [{
+      type: 'group',
+      heading: 'Bridge Sync',
+      items: [
+        {
+          name: 'Подключение устройства',
+          desc: 'Каждое устройство получает отдельный ключ, который можно отозвать в личном кабинете. Не копируй data.json между устройствами.',
+        },
+        {
+          name: 'Мастер-ключ: 24 слова',
+          desc: 'Один ключ для всех устройств. Слова и QR-код создаются локально. Ключ хранится в настройках плагина и доступен программам с доступом к этим файлам.',
+          render: setting => {
+            setting.addButton(button => button.setButtonText('Ввести слова / QR').onClick(() => {
+              if (plugin.busy) { new Notice('Дождись завершения операции'); return; }
+              new KeyImport(this.app, async key => {
+                if (plugin.busy) throw new Error('Дождись завершения операции');
+                plugin.settings.encryptionKey = key; plugin.settings.auto = false;
+                await plugin.persist(); this.update(); new Notice('Ключ сохранён. Сначала выполни сравнение.');
+              }).open();
+            }));
+            setting.addButton(button => button.setButtonText('Показать слова и QR').setDisabled(!plugin.settings.encryptionKey).onClick(() => {
+              try { parseKey(plugin.settings.encryptionKey); new KeyDisplay(this.app, plugin.settings.encryptionKey).open(); }
+              catch (error) { new Notice(errorText(error)); }
+            }));
+          },
+        },
+        {
+          name: 'Первое устройство',
+          desc: 'Создай новую фразу только для пустого хранилища. Для остальных устройств используй те же слова или QR-код.',
+          render: setting => {
+            setting.addButton(button => button.setButtonText('Создать 24 слова').setDisabled(!!plugin.settings.encryptionKey).onClick(() => {
+              if (plugin.busy || plugin.settings.encryptionKey) return;
+              new KeyDisplay(this.app, generateKey(), async key => {
+                if (plugin.busy || plugin.settings.encryptionKey) throw new Error('Ключ уже установлен или идёт операция');
+                plugin.settings.encryptionKey = key; plugin.settings.auto = false;
+                await plugin.persist(); this.update();
+              }).open();
+            }));
+          },
+        },
+        {
+          name: 'Адрес сервера',
+          render: setting => {
+            setting.addText(text => text.setPlaceholder('https://notes.example.com').setValue(url).onChange(value => { url = value.trim().replace(/\/$/, ''); }));
+          },
+        },
+        {
+          name: plugin.settings.token ? 'Подключить заново' : 'Подключить устройство',
+          desc: 'Создай одноразовый код во вкладке «Устройства» на сайте сервиса. Пароль аккаунта сюда вводить не нужно.',
+          render: setting => {
+            setting.addButton(button => button.setButtonText('Ввести код').setCta().onClick(() => {
+              if (plugin.busy) { new Notice('Дождись завершения синхронизации'); return; }
+              try {
+                new Enrollment(this.app, url, async (origin, key) => {
+                  if (plugin.busy) throw new Error('Дождись текущей синхронизации и подключи устройство заново.');
+                  const pending = plugin.settings.url && origin === plugin.settings.url ? plugin.state.pendingDeletes : undefined;
+                  plugin.settings.url = origin; plugin.settings.token = key; plugin.settings.auto = false;
+                  plugin.state = freshState(pending); await plugin.persist(); this.update();
+                }).open();
+              } catch (error) { new Notice(errorText(error)); }
+            }));
+          },
+        },
+        {
+          name: 'Ключ этого устройства',
+          desc: 'Ручное подключение (дополнительно): вставь ключ устройства из data.json или из кабинета.',
+          render: setting => {
+            setting.addText(text => {
+              text.inputEl.type = 'password';
+              text.setValue(token).onChange(value => { token = value.trim(); });
+            });
+          },
+        },
+        {
+          name: 'Сохранить подключение',
+          desc: 'При смене адреса или ключа сравнение начнётся заново: существующие разные версии будут сохранены как конфликты.',
+          render: setting => {
+            setting.addButton(button => button.setButtonText('Сохранить').onClick(async () => {
+              if (plugin.busy) { new Notice('Дождись завершения операции'); return; }
+              try {
+                new Remote(url, token);
+                if (url !== plugin.settings.url) { plugin.state = freshState(); plugin.settings.auto = false; }
+                else if (token !== plugin.settings.token) { plugin.state = freshState(plugin.state.pendingDeletes); plugin.settings.auto = false; }
+                plugin.settings.url = url; plugin.settings.token = token;
+                await plugin.persist(); new Notice('Подключение сохранено'); this.update();
+              } catch (error) { new Notice(errorText(error)); }
+            }));
+          },
+        },
+        {
+          name: 'Автосинхронизация',
+          desc: 'При открытии, спустя 4 секунды после изменения и раз в минуту. Работает, пока Obsidian активен. Сначала проверь ручную синхронизацию.',
+          render: setting => {
+            setting.addToggle(toggle => toggle.setValue(plugin.settings.auto).onChange(async value => {
+              plugin.settings.auto = value; await plugin.persist();
+            }));
+          },
+        },
+        {
+          name: 'Передавать удаления',
+          desc: 'Включено по умолчанию. Удалённые файлы уходят в корзину Obsidian; на сервере запись удаляется без архива. Отложенные удаления применяются после повторного сравнения.',
+          render: setting => {
+            setting.addToggle(toggle => toggle.setValue(plugin.settings.allowDeletes).onChange(async value => {
+              if (plugin.busy) { toggle.setValue(plugin.settings.allowDeletes); new Notice('Дождись завершения операции'); return; }
+              plugin.settings.allowDeletes = value; await plugin.persist();
+            }));
+          },
+        },
+        {
+          name: 'Сравнить устройства',
+          render: setting => {
+            setting.addButton(button => button.setButtonText('Сравнить').onClick(() => void plugin.preview()));
+          },
+        },
+        {
+          name: 'Ограничения',
+          desc: 'Заметки и вложения до 16 МиБ. Скрытые папки, настройки, плагины и корзина не синхронизируются. Обновление существующего вложения создаёт отдельную копию для ручного выбора. Сквозное шифрование AES-256-GCM. Сервер видит размеры, время обмена и устройства. Максимальный исходный файл — немного меньше 12 МиБ. Старое незашифрованное хранилище требует отдельной миграции.',
+        },
+      ],
+    }];
   }
 }

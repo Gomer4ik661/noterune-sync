@@ -1,6 +1,10 @@
 import { App, Modal, Notice, Platform, Setting, requestUrl } from 'obsidian';
 import { validateOrigin } from './remote';
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
 export class Enrollment extends Modal {
   private claim = '';
   private sending = false;
@@ -9,14 +13,17 @@ export class Enrollment extends Modal {
     this.origin = origin.replace(/\/$/, '');
     validateOrigin(this.origin);
   }
-  private async api(path: string, body: unknown) {
+  private async api(path: string, body: unknown): Promise<unknown> {
     const response = await requestUrl({ url: this.origin + path, method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), throw: false });
     if (response.status !== 200) {
       let message = `Ошибка подключения HTTP ${response.status}`;
-      try { if (typeof response.json.error === 'string') message = response.json.error; } catch { /* An HTML proxy error must not be rendered as markup. */ }
+      try {
+        const payload: unknown = response.json as unknown;
+        if (isRecord(payload) && typeof payload.error === 'string') message = payload.error;
+      } catch { /* An HTML proxy error must not be rendered as markup. */ }
       throw new Error(message);
     }
-    return response.json;
+    return response.json as unknown;
   }
   onOpen() {
     this.titleEl.setText('Подключить Bridge Sync');
@@ -33,7 +40,7 @@ export class Enrollment extends Modal {
       this.sending = true; button.setDisabled(true);
       try {
         const response = await this.api('/api/enroll/start', { code, name, platform: Platform.isAndroidApp ? 'android' : Platform.isIosApp ? 'ios' : 'desktop' });
-        if (typeof response.claimToken !== 'string' || !/^\d{6}$/.test(response.verification)) throw new Error('Некорректный ответ сервера');
+        if (!isRecord(response) || typeof response.claimToken !== 'string' || typeof response.verification !== 'string' || !/^\d{6}$/.test(response.verification)) throw new Error('Некорректный ответ сервера');
         this.claim = response.claimToken; this.confirmation(response.verification);
       } catch (error) { new Notice(error instanceof Error ? error.message : String(error), 10000); }
       finally { this.sending = false; button.setDisabled(false); }
@@ -49,6 +56,7 @@ export class Enrollment extends Modal {
       this.sending = true; button.setDisabled(true);
       try {
         const result = await this.api('/api/enroll/poll', { claimToken: this.claim });
+        if (!isRecord(result)) throw new Error('Некорректный ответ сервера');
         if (result.status === 'pending') { new Notice('Сначала подтверди устройство в личном кабинете.'); return; }
         if (result.status !== 'connected' || typeof result.token !== 'string' || result.token.length < 32) throw new Error('Некорректный ответ сервера');
         await this.connected(this.origin, result.token);

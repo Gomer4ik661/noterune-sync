@@ -2,6 +2,7 @@ import { requestUrl } from 'obsidian';
 import type { RemoteStore } from './engine';
 import { fromBase64, toBase64, safePath, type Entry, type Manifest } from './protocol';
 
+export const DEFAULT_SERVER = 'https://noterune.nevop.site';
 export interface DeviceInventory { id: string; name?: string; seen: number; files: { path: string; hash: string }[]; }
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;

@@ -29,6 +29,11 @@ export class Enrollment extends Modal {
     this.titleEl.setText('Подключить Bridge Sync');
     this.contentEl.createEl('p', { text: `Сервис: ${this.origin}` });
     this.contentEl.createEl('p', { text: 'В личном кабинете открой «Устройства → Подключить». Введи выданный код ниже. Пароль аккаунта плагину не нужен.' });
+    const account = this.contentEl.createEl('p');
+    account.appendText('Нет аккаунта? Зарегистрируйся на ');
+    const link = account.createEl('a', { text: this.origin, href: this.origin });
+    link.setAttr('target', '_blank'); link.setAttr('rel', 'noopener');
+    account.appendText(' и создай код подключения в личном кабинете.');
     let code = '', name = Platform.isMobile ? 'Мой телефон' : 'Мой компьютер';
     new Setting(this.contentEl).setName('Имя этого устройства').addText(text => text.setValue(name).onChange(value => { name = value.trim(); }));
     new Setting(this.contentEl).setName('Одноразовый код').addText(text => {

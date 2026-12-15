@@ -1,14 +1,14 @@
 import { App, Modal, Notice, Plugin, PluginSettingTab, Setting, type SettingDefinitionItem } from 'obsidian';
 import { compare, synchronize } from './engine';
 import { VaultStore } from './local';
-import { Remote, validateOrigin } from './remote';
+import { DEFAULT_SERVER, Remote, validateOrigin } from './remote';
 import { EncryptedRemote, generateKey, parseKey } from './encrypted';
 import { KeyDisplay, KeyImport } from './key-modal';
 import { Enrollment } from './enrollment';
 import type { Baseline, Plan, SyncState } from './protocol';
 
 interface Settings { encryptionKey: string; url: string; token: string; auto: boolean; allowDeletes: boolean; schema?: number; }
-const defaults: Settings = { encryptionKey: '', url: '', token: '', auto: false, allowDeletes: true, schema: 2 };
+const defaults: Settings = { encryptionKey: '', url: DEFAULT_SERVER, token: '', auto: false, allowDeletes: true, schema: 2 };
 const emptyRecord = <T>(): Record<string, T> => Object.create(null) as unknown as Record<string, T>;
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 const readBaselines = (value: unknown): Record<string, Baseline> => {
@@ -65,8 +65,10 @@ export default class BridgeSync extends Plugin {
         }
       } catch { /* Generic packages have no preconfigured public host. */ }
     }
+    const filledDefault = !this.settings.url;
+    if (filledDefault) this.settings.url = DEFAULT_SERVER;
     this.state = this.parseState(record.state);
-    if (migrated && storedSettings) await this.persist();
+    if ((migrated || filledDefault) && storedSettings) await this.persist();
     this.status = this.addStatusBarItem();
     this.status.setText('Bridge: готов');
     this.addRibbonIcon('git-compare-arrows', 'Bridge Sync: сравнить файлы', () => void this.preview());
@@ -192,6 +194,16 @@ class BridgeSettings extends PluginSettingTab {
       type: 'group',
       heading: 'Bridge Sync',
       items: [
+        {
+          name: 'Сайт и регистрация',
+          desc: 'Нет аккаунта? Зарегистрируйся и создай код подключения в личном кабинете на сайте сервиса.',
+          render: setting => {
+            const site = plugin.settings.url || DEFAULT_SERVER;
+            const link = setting.descEl.createEl('a', { text: site, href: site });
+            link.setAttr('target', '_blank'); link.setAttr('rel', 'noopener');
+            setting.addButton(button => button.setButtonText('Открыть сайт').setCta().onClick(() => window.open(site, '_blank', 'noopener')));
+          },
+        },
         {
           name: 'Подключение устройства',
           desc: 'Каждое устройство получает отдельный ключ, который можно отозвать в личном кабинете. Не копируй data.json между устройствами.',

@@ -4,9 +4,11 @@ Sync notes and attachments between Obsidian vaults through your own Noterune ser
 
 Noterune Sync is an Obsidian plugin for self-hosted note synchronization. It compares files before syncing, keeps conflicting versions, and encrypts file names and contents on the device before anything is sent to the server.
 
+Service website and account registration: https://noterune.nevop.site
+
 ## Requirements
 
-- A running Noterune server account with HTTPS access.
+- A running Noterune server account with HTTPS access. Register at https://noterune.nevop.site, or use your own deployment.
 - A one-time device enrollment code from the server's web cabinet.
 - The same 24-word master key (or legacy Base64 key) on all devices that share a vault.
 
@@ -27,8 +29,8 @@ Search for **Noterune Sync** in Obsidian: **Settings → Community plugins → B
 
 ## Setup
 
-1. In the server web cabinet open **Devices → Connect**, name the device, and create a one-time code.
-2. In the plugin settings enter the server address (for example `https://notes.example.com`) and choose **Enter code**.
+1. Register or sign in at https://noterune.nevop.site, then open **Devices → Connect**, name the device, and create a one-time code.
+2. In the plugin settings the default server address is `https://noterune.nevop.site` (change it if you use your own server), then choose **Enter code**.
 3. Enter the code and compare the six-digit number shown in the plugin and on the website; approve the device in the cabinet.
 4. On the first device create a master key of 24 words (**Create 24 words**) and store it offline. On other devices import the same words or the QR code.
 5. Run **Bridge Sync: Compare files** and review the list before the first synchronization.

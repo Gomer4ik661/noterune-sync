@@ -1,5 +1,5 @@
 import { hmac } from '@noble/hashes/hmac';
-import { sha256 } from '@noble/hashes/sha256';
+import { sha256 } from '@noble/hashes/sha2';
 import { bytesToHex } from '@noble/hashes/utils';
 import { fromBase64, toBase64, hash, safePath, type Entry, type Manifest } from './protocol';
 import type { RemoteStore } from './engine';
@@ -25,11 +25,12 @@ export class EncryptedRemote implements RemoteStore {
   private async decode(id: string, bytes: Uint8Array): Promise<{ path: string; bytes: Uint8Array | null }> {
     if (!/^e2ee-v1\/[a-f0-9]{64}$/.test(id) || bytes.length < 29 || bytes[0] !== 1)
       throw new Error('Обнаружены незашифрованные или неподдерживаемые данные. Нужна отдельная миграция.');
-    let value: any;
     try {
       const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: new Uint8Array(bytes.slice(1, 13)),
         additionalData: encoder.encode(id), tagLength: 128 }, await this.encryption, new Uint8Array(bytes.slice(13)));
-      value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(plain));
+      const parsed: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(plain));
+      if (typeof parsed !== 'object' || parsed === null) throw new Error();
+      const value = parsed as Record<string, unknown>;
       if (typeof value.path !== 'string' || this.id(value.path) !== id
         || !(value.content === null || typeof value.content === 'string')) throw new Error();
       return { path: value.path, bytes: value.content === null ? null : fromBase64(value.content) };

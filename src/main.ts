@@ -164,7 +164,7 @@ class BridgeSettings extends PluginSettingTab {
   display() {
     const { containerEl: el, plugin } = this;
     el.empty();
-    el.createEl('h2', { text: 'Bridge Sync' });
+    new Setting(el).setName('Bridge Sync').setHeading();
     el.createEl('p', { text: 'Подключи это устройство к аккаунту Bridge. Каждое устройство получает отдельный ключ, который можно отозвать в личном кабинете. Не копируй data.json между устройствами.' });
     new Setting(el).setName('Мастер-ключ: 24 слова').setDesc('Один ключ для всех устройств. Слова и QR-код создаются локально. Ключ хранится в настройках плагина и доступен программам с доступом к этим файлам.').addButton(button => button.setButtonText('Ввести слова / QR').onClick(() => {
       if (plugin.busy) { new Notice('Дождись завершения операции'); return; }

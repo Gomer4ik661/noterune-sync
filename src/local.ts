@@ -76,7 +76,7 @@ export class VaultStore implements LocalStore {
     if (bytes === null || hash(bytes) !== expected) throw new Error('Файл изменился перед удалением');
     const file = this.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof TFile)) throw new Error('Файл изменился перед удалением');
-    // Always use the vault trash, including on Android; never permanently delete locally.
-    await this.app.vault.trash(file, false);
+    // Respect Obsidian's configured file deletion preference; never permanently delete locally.
+    await this.app.fileManager.trashFile(file);
   }
 }

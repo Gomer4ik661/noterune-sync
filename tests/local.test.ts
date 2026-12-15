@@ -36,8 +36,8 @@ test('Obsidian adapter guards text edits, copies binary updates, excludes settin
         beforeProcess?.(); beforeProcess = undefined;
         file.data = encode(fn(decode(file.data))); file.stat.size = file.data.length;
       },
-      trash: async (file: any, system: boolean) => { assert.equal(system, false); trashed.set(file.path, file); files.delete(file.path); }
-    } };
+    },
+    fileManager: { trashFile: async (file: any) => { trashed.set(file.path, file); files.delete(file.path); } } };
     const store = new VaultStore(app);
     files.set('a.md', new TFile('a.md', encode('original')));
     await store.writeChecked('a.md', encode('remote'), hash(encode('original')));

@@ -46,7 +46,7 @@ export class KeyImport extends Modal {
       try {
         const img = new Image(); img.src = url; await img.decode();
         if (!this.active) return;
-        const canvas = document.createElement('canvas'), scale = Math.min(1, 1600 / Math.max(img.width, img.height));
+        const canvas = createEl('canvas'), scale = Math.min(1, 1600 / Math.max(img.width, img.height));
         canvas.width = Math.max(1, Math.round(img.width * scale)); canvas.height = Math.max(1, Math.round(img.height * scale));
         const ctx = canvas.getContext('2d')!; ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
         const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);

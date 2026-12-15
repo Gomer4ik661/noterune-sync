@@ -1,4 +1,4 @@
-import { sha256 } from '@noble/hashes/sha256';
+import { sha256 } from '@noble/hashes/sha2';
 import { bytesToHex } from '@noble/hashes/utils';
 
 export type Digest = string | null;
@@ -10,8 +10,12 @@ export type Action = 'same' | 'upload' | 'download' | 'delete-local' | 'delete-r
 export interface Plan { path: string; local: Digest; remote: Entry; base?: Baseline; action: Action; }
 export function hash(data: Uint8Array): string { return bytesToHex(sha256(data)); }
 export function safePath(path: string): boolean {
-  return path.length > 0 && path.length <= 1024 && !/[\\\u0000-\u001f\u007f]/.test(path)
-    && path.split('/').every(part => !!part && !part.startsWith('.') && part !== '..');
+  if (path.length === 0 || path.length > 1024) return false;
+  for (let i = 0; i < path.length; i++) {
+    const code = path.charCodeAt(i);
+    if (path[i] === '\\' || code < 32 || code === 127) return false;
+  }
+  return path.split('/').every(part => !!part && !part.startsWith('.') && part !== '..');
 }
 export function planSync(local: Map<string, string>, remote: Entry[], baseline: Record<string, Baseline>, allowDeletes: boolean,
   pendingDeletes: Record<string, Baseline> = {}): Plan[] {

@@ -5,6 +5,8 @@ on:
       - '*.*.*'
 permissions:
   contents: write
+  id-token: write
+  attestations: write
 jobs:
   release:
     runs-on: ubuntu-latest
@@ -17,6 +19,12 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: node -e "const m=require('./manifest.json'); if (process.env.GITHUB_REF_NAME!==m.version) { console.error('Tag does not match manifest version', process.env.GITHUB_REF_NAME, m.version); process.exit(1); }"
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            main.js
+            manifest.json
+            styles.css
       - run: gh release create "$GITHUB_REF_NAME" main.js manifest.json styles.css --title "$GITHUB_REF_NAME" --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}

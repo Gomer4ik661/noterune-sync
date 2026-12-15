@@ -1,0 +1,10 @@
+.bridge-sync-table { width: 100%; border-collapse: collapse; font-size: var(--font-ui-small); }
+.bridge-sync-table td, .bridge-sync-table th { padding: 7px; text-align: left; border-bottom: 1px solid var(--background-modifier-border); overflow-wrap: anywhere; }
+.bridge-sync-scroll { max-height: 55vh; overflow: auto; margin: 12px 0; }
+.bridge-sync-error { color: var(--text-error); }
+.bridge-sync-status { color: var(--text-muted); }
+.bridge-verification { letter-spacing: .25em; font-size: 2em; color: var(--interactive-accent); }
+.noterune-key-words { columns: 2; padding-left: 2.5em; user-select: text; }
+.noterune-key-words li { padding: .2em; }
+.noterune-key-qr { display: block; max-width: 100%; height: auto !important; margin: 1em auto; }
+.noterune-key-input { width: 100%; min-height: 8em; }

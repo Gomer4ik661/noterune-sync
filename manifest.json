@@ -1,0 +1,9 @@
+{
+  "id": "bridge-sync",
+  "name": "Noterune Sync",
+  "version": "0.3.2",
+  "minAppVersion": "1.8.7",
+  "description": "Sync notes and attachments through your own server, with comparison before sync.",
+  "author": "Bridge Sync",
+  "isDesktopOnly": false
+}

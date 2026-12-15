@@ -1,0 +1,22 @@
+name: release
+on:
+  push:
+    tags:
+      - '*.*.*'
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: node -e "const m=require('./manifest.json'); if (process.env.GITHUB_REF_NAME!==m.version) { console.error('Tag does not match manifest version', process.env.GITHUB_REF_NAME, m.version); process.exit(1); }"
+      - run: gh release create "$GITHUB_REF_NAME" main.js manifest.json styles.css --title "$GITHUB_REF_NAME" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
